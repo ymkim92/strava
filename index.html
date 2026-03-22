@@ -1,10 +1,14 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Strava Activity Heatmap</title>
-  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -12,633 +16,463 @@
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       background: #0d1117;
       color: #e6edf3;
-      min-height: 100vh;
-      padding: 24px;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
     }
 
-    h1 {
-      font-size: 1.5rem;
-      font-weight: 600;
-      margin-bottom: 20px;
-      color: #f0f6fc;
-    }
-
-    .controls {
+    #toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 16px;
       align-items: center;
-      margin-bottom: 24px;
+      gap: 12px;
+      padding: 10px 16px;
       background: #161b22;
-      padding: 16px 20px;
-      border-radius: 8px;
-      border: 1px solid #30363d;
+      border-bottom: 1px solid #30363d;
+      z-index: 1000;
+      flex-shrink: 0;
     }
 
-    .control-group {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    #toolbar h1 {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #f0f6fc;
+      white-space: nowrap;
     }
+
+    .sep { width: 1px; height: 20px; background: #30363d; }
+
+    .ctrl { display: flex; align-items: center; gap: 6px; }
 
     label {
-      font-size: 0.85rem;
+      font-size: 0.78rem;
       color: #8b949e;
       white-space: nowrap;
     }
 
-    input[type="month"] {
+    /* flatpickr inline year select */
+    .fp-year-sel {
+      background: #161b22;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      padding: 1px 2px;
+      cursor: pointer;
+    }
+
+    .flatpickr-input {
       background: #0d1117;
       color: #e6edf3;
       border: 1px solid #30363d;
-      border-radius: 6px;
-      padding: 6px 10px;
-      font-size: 0.85rem;
+      border-radius: 5px;
+      padding: 4px 8px;
+      font-size: 0.78rem;
+      width: 100px;
+      cursor: pointer;
     }
+    .flatpickr-input:focus { outline: none; border-color: #58a6ff; }
 
-    .type-toggle {
-      display: flex;
-      gap: 8px;
+    /* Dark theme for flatpickr calendar */
+    .flatpickr-calendar {
+      background: #161b22 !important;
+      border: 1px solid #30363d !important;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5) !important;
+      border-radius: 8px !important;
     }
+    .flatpickr-calendar.arrowTop:before,
+    .flatpickr-calendar.arrowTop:after { border-bottom-color: #30363d !important; }
+    .flatpickr-month {
+      background: #161b22 !important;
+      color: #e6edf3 !important;
+      fill: #e6edf3 !important;
+    }
+    .flatpickr-current-month input.cur-year,
+    .flatpickr-current-month .flatpickr-monthDropdown-months {
+      color: #e6edf3 !important;
+      background: #161b22 !important;
+    }
+    .flatpickr-monthDropdown-months { background: #161b22 !important; }
+    .flatpickr-weekday { color: #8b949e !important; background: #161b22 !important; }
+    .flatpickr-weeks { background: #161b22 !important; }
+    .flatpickr-day {
+      color: #c9d1d9 !important;
+      border-radius: 4px !important;
+    }
+    .flatpickr-day:hover { background: #21262d !important; border-color: #21262d !important; }
+    .flatpickr-day.selected, .flatpickr-day.startRange, .flatpickr-day.endRange {
+      background: #FC4C02 !important;
+      border-color: #FC4C02 !important;
+      color: #fff !important;
+    }
+    .flatpickr-day.inRange {
+      background: #3d1a0a !important;
+      border-color: #3d1a0a !important;
+      color: #e6edf3 !important;
+      box-shadow: -5px 0 0 #3d1a0a, 5px 0 0 #3d1a0a !important;
+    }
+    .flatpickr-day.flatpickr-disabled, .flatpickr-day.prevMonthDay, .flatpickr-day.nextMonthDay {
+      color: #484f58 !important;
+    }
+    .flatpickr-day.today { border-color: #58a6ff !important; }
+    .numInputWrapper span { border-color: #30363d !important; }
+    .numInputWrapper span svg path { fill: #8b949e !important; }
+    .flatpickr-prev-month svg, .flatpickr-next-month svg { fill: #8b949e !important; }
+    .flatpickr-prev-month:hover svg, .flatpickr-next-month:hover svg { fill: #e6edf3 !important; }
 
-    .type-btn {
-      padding: 6px 14px;
-      border-radius: 20px;
+    .toggle-group { display: flex; gap: 6px; }
+
+    .toggle-btn {
+      padding: 4px 12px;
+      border-radius: 14px;
       border: 1px solid #30363d;
       background: #0d1117;
       color: #8b949e;
-      font-size: 0.8rem;
+      font-size: 0.75rem;
       cursor: pointer;
       transition: all 0.15s;
     }
-
-    .type-btn.active-run {
-      background: #1f6feb;
-      border-color: #1f6feb;
-      color: #fff;
-    }
-
-    .type-btn.active-walk {
-      background: #388bfd30;
-      border-color: #57ab5a;
-      color: #57ab5a;
-    }
+    .toggle-btn.on-run   { background: #FC4C02; border-color: #FC4C02; color: #fff; }
+    .toggle-btn.on-walk  { background: #388bfd; border-color: #388bfd; color: #fff; }
+    .toggle-btn.on-sharp { background: #21262d; border-color: #8b949e; color: #e6edf3; }
 
     .stats {
       display: flex;
-      gap: 24px;
-      flex-wrap: wrap;
+      gap: 16px;
       margin-left: auto;
     }
+    .stat { text-align: right; line-height: 1.2; }
+    .stat-val { font-size: 0.95rem; font-weight: 600; color: #f0f6fc; }
+    .stat-lbl { font-size: 0.65rem; color: #8b949e; }
 
-    .stat {
-      text-align: right;
+    #map {
+      flex: 1;
+      z-index: 1;
     }
 
-    .stat-value {
-      font-size: 1.1rem;
-      font-weight: 600;
-      color: #f0f6fc;
-    }
-
-    .stat-label {
-      font-size: 0.75rem;
-      color: #8b949e;
-    }
-
-    .heatmap-container {
-      overflow-x: auto;
-      padding-bottom: 8px;
-    }
-
-    .heatmap-wrapper {
-      display: inline-flex;
-      flex-direction: column;
-      gap: 0;
-    }
-
-    .month-labels {
-      display: flex;
-      margin-left: 28px;
-      margin-bottom: 4px;
-    }
-
-    .month-label {
-      font-size: 0.72rem;
-      color: #8b949e;
-      white-space: nowrap;
-    }
-
-    .heatmap-body {
-      display: flex;
-      gap: 0;
-    }
-
-    .day-labels {
-      display: flex;
-      flex-direction: column;
-      margin-right: 4px;
-      gap: 2px;
-      padding-top: 2px;
-    }
-
-    .day-label {
-      font-size: 0.68rem;
-      color: #8b949e;
-      height: 13px;
-      line-height: 13px;
-      text-align: right;
-    }
-
-    .weeks {
-      display: flex;
-      gap: 2px;
-    }
-
-    .week {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .day-cell {
-      width: 13px;
-      height: 13px;
-      border-radius: 2px;
-      background: #161b22;
-      cursor: pointer;
-      transition: opacity 0.1s;
-      position: relative;
-    }
-
-    .day-cell:hover {
-      outline: 1px solid #58a6ff;
-      outline-offset: 1px;
-    }
-
-    .day-cell.empty {
-      background: transparent;
-      cursor: default;
-    }
-
-    /* Run colors */
-    .day-cell.run-1 { background: #0e4429; }
-    .day-cell.run-2 { background: #006d32; }
-    .day-cell.run-3 { background: #26a641; }
-    .day-cell.run-4 { background: #39d353; }
-
-    /* Walk colors */
-    .day-cell.walk-1 { background: #1a3a2a; }
-    .day-cell.walk-2 { background: #1f5c3f; }
-    .day-cell.walk-3 { background: #2a8c5a; }
-    .day-cell.walk-4 { background: #3fbf7f; }
-
-    /* Mixed (both run + walk) */
-    .day-cell.mixed-1 { background: #1f3a2a; }
-    .day-cell.mixed-2 { background: #1a6040; }
-    .day-cell.mixed-3 { background: #2a9460; }
-    .day-cell.mixed-4 { background: #45d080; }
-
-    .legend {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-top: 12px;
-      flex-wrap: wrap;
-    }
-
-    .legend-label {
-      font-size: 0.75rem;
-      color: #8b949e;
-    }
-
-    .legend-cells {
-      display: flex;
-      gap: 2px;
-      align-items: center;
-    }
-
-    .legend-cell {
-      width: 13px;
-      height: 13px;
-      border-radius: 2px;
-    }
-
-    .legend-sep {
-      width: 1px;
-      height: 16px;
-      background: #30363d;
-      margin: 0 8px;
-    }
-
-    /* Tooltip */
-    #tooltip {
+    #loading-overlay {
       position: fixed;
-      background: #1c2128;
+      inset: 0;
+      background: rgba(13,17,23,0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    #loading-overlay p { color: #8b949e; font-size: 0.9rem; margin-top: 12px; }
+    .spinner {
+      width: 36px; height: 36px;
+      border: 3px solid #30363d;
+      border-top-color: #FC4C02;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Leaflet dark overrides */
+    .leaflet-container { background: #1a1a2e; }
+    .leaflet-control-zoom a {
+      background: #161b22 !important;
+      color: #e6edf3 !important;
+      border-color: #30363d !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(22,27,34,0.7) !important;
+      color: #484f58 !important;
+    }
+    .leaflet-control-attribution a { color: #58a6ff !important; }
+
+    #mode-btn {
+      padding: 4px 12px;
+      border-radius: 14px;
       border: 1px solid #30363d;
-      border-radius: 6px;
-      padding: 8px 12px;
-      font-size: 0.8rem;
-      pointer-events: none;
-      display: none;
-      z-index: 1000;
-      max-width: 220px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
-    }
-
-    #tooltip .tt-date { font-weight: 600; margin-bottom: 4px; color: #f0f6fc; }
-    #tooltip .tt-row { display: flex; justify-content: space-between; gap: 16px; }
-    #tooltip .tt-type { color: #8b949e; }
-    #tooltip .tt-val { color: #e6edf3; }
-
-    .loading {
-      text-align: center;
+      background: #0d1117;
       color: #8b949e;
-      padding: 60px;
-      font-size: 0.9rem;
+      font-size: 0.75rem;
+      cursor: pointer;
+      transition: all 0.15s;
     }
+    #mode-btn.active { background: #21262d; border-color: #58a6ff; color: #58a6ff; }
   </style>
 </head>
 <body>
-  <h1>Strava Activity Heatmap</h1>
 
-  <div class="controls">
-    <div class="control-group">
-      <label>시작</label>
-      <input type="month" id="startMonth">
-    </div>
-    <div class="control-group">
-      <label>종료</label>
-      <input type="month" id="endMonth">
-    </div>
-    <div class="control-group">
-      <label>활동</label>
-      <div class="type-toggle">
-        <button class="type-btn active-run" data-type="run" id="runBtn">달리기</button>
-        <button class="type-btn active-walk" data-type="walk" id="walkBtn">걷기</button>
-      </div>
-    </div>
-    <div class="stats">
-      <div class="stat">
-        <div class="stat-value" id="statDays">-</div>
-        <div class="stat-label">활동 일수</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value" id="statDist">-</div>
-        <div class="stat-label">총 거리 (km)</div>
-      </div>
-      <div class="stat">
-        <div class="stat-value" id="statStreak">-</div>
-        <div class="stat-label">최장 연속</div>
-      </div>
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <p id="loading-text">Loading tracks...</p>
+</div>
+
+<div id="toolbar">
+  <h1>Strava Heatmap</h1>
+  <div class="sep"></div>
+
+  <div class="ctrl">
+    <label>From</label>
+    <input type="text" id="dateFrom" placeholder="yyyy-mm-dd" readonly>
+  </div>
+  <div class="ctrl">
+    <label>To</label>
+    <input type="text" id="dateTo" placeholder="yyyy-mm-dd" readonly>
+  </div>
+  <button class="toggle-btn" id="allBtn">All</button>
+
+  <div class="sep"></div>
+
+  <div class="toggle-group">
+    <button class="toggle-btn on-run" id="runBtn">Run</button>
+    <button class="toggle-btn on-walk" id="walkBtn">Walk</button>
+  </div>
+
+  <div class="sep"></div>
+
+  <div class="ctrl">
+    <label>Sharpness</label>
+    <div class="toggle-group" id="sharpnessGroup">
+      <button class="toggle-btn sharp-btn" data-level="0">Soft</button>
+      <button class="toggle-btn sharp-btn on-sharp" data-level="1">Mid</button>
+      <button class="toggle-btn sharp-btn" data-level="2">Sharp</button>
     </div>
   </div>
 
-  <div class="heatmap-container">
-    <div class="loading" id="loading">CSV 파일 로딩 중...</div>
-    <div class="heatmap-wrapper" id="heatmapWrapper" style="display:none"></div>
-  </div>
+  <div class="sep"></div>
 
-  <div class="legend" id="legend" style="display:none">
-    <span class="legend-label">적음</span>
-    <div class="legend-cells">
-      <div class="legend-cell" style="background:#161b22"></div>
-      <div class="legend-cell" style="background:#0e4429"></div>
-      <div class="legend-cell" style="background:#006d32"></div>
-      <div class="legend-cell" style="background:#26a641"></div>
-      <div class="legend-cell" style="background:#39d353"></div>
+  <button id="mode-btn">Tracks</button>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-val" id="statAct">—</div>
+      <div class="stat-lbl">activities</div>
     </div>
-    <span class="legend-label">많음</span>
-    <div class="legend-sep"></div>
-    <div class="legend-cell" style="background:#0e4429;border-radius:2px"></div>
-    <span class="legend-label" style="margin-left:4px">달리기</span>
-    <div class="legend-sep"></div>
-    <div class="legend-cell" style="background:#2a8c5a;border-radius:2px"></div>
-    <span class="legend-label" style="margin-left:4px">걷기</span>
-    <div class="legend-sep"></div>
-    <div class="legend-cell" style="background:#2a9460;border-radius:2px"></div>
-    <span class="legend-label" style="margin-left:4px">혼합</span>
+    <div class="stat">
+      <div class="stat-val" id="statKm">—</div>
+      <div class="stat-lbl">km total</div>
+    </div>
   </div>
+</div>
 
-  <div id="tooltip"></div>
+<div id="map"></div>
 
-  <script>
-    let allActivities = [];
-    let showRun = true;
-    let showWalk = true;
-    let globalMinDate = null;
-    let globalMaxDate = null;
+<script>
+  // ── Map setup ─────────────────────────────────────────────────────────────
+  const map = L.map('map', { zoomControl: true, preferCanvas: true });
 
-    // Parse CSV
-    Papa.parse('activities.csv', {
-      download: true,
-      header: true,
-      complete: function(results) {
-        const data = results.data;
-        const dateRe = /^(\w+ \d+, \d{4})/;
+  // Voyager (bright, readable)
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 19,
+  }).addTo(map);
 
-        allActivities = [];
-        for (const row of data) {
-          const type = row['Activity Type'];
-          if (type !== 'Run' && type !== 'Walk') continue;
-          const dateStr = row['Activity Date'];
-          if (!dateStr) continue;
+  // ── State ─────────────────────────────────────────────────────────────────
+  let allTracks = [];
+  let showRun  = true;
+  let showWalk = true;
+  let mode = 'heat'; // 'heat' | 'tracks'
+  let sharpness = 1; // 0=soft 1=mid 2=sharp
 
-          const m = dateStr.match(dateRe);
-          if (!m) continue;
-          const d = new Date(m[1]);
-          if (isNaN(d)) continue;
+  // sharpness presets: [radius, blur, max]
+  const SHARP = [
+    { radius: 20, blur: 18, max: 0.12 },  // 0 Soft
+    { radius: 12, blur:  8, max: 0.18 },  // 1 Mid
+    { radius:  6, blur:  3, max: 0.28 },  // 2 Sharp
+  ];
 
-          const dist = parseFloat(row['Distance']) || 0;
-          allActivities.push({
-            date: d,
-            dateKey: toDateKey(d),
-            type: type,
-            dist: dist / 1000,  // km
-            name: row['Activity Name'] || type
+  let initialFitDone = false;
+  let heatLayer   = null;
+  let trackLayers = [];   // polylines
+
+  // ── Load data ─────────────────────────────────────────────────────────────
+  fetch('tracks.json')
+    .then(r => r.json())
+    .then(data => {
+      allTracks = data;
+
+      // Compute date range
+      const dates = allTracks.map(t => t.date).filter(Boolean).sort();
+      const minDate = dates[0];
+      const maxDate = dates[dates.length - 1];
+
+      const minYear = parseInt(minDate.slice(0, 4));
+      const maxYear = parseInt(maxDate.slice(0, 4));
+
+      const fpOptions = {
+        dateFormat: 'Y-m-d',
+        minDate: minDate,
+        maxDate: maxDate,
+        disableMobile: true,
+        onChange: () => render(),
+        onReady(_, __, fp) {
+          // Replace flatpickr's year input with our own select so it matches dark theme
+          const yearInput = fp.calendarContainer.querySelector('.numInput.cur-year');
+          if (!yearInput) return;
+          const sel = document.createElement('select');
+          sel.className = 'fp-year-sel';
+          for (let y = minYear; y <= maxYear; y++) {
+            const opt = document.createElement('option');
+            opt.value = y;
+            opt.textContent = y;
+            sel.appendChild(opt);
+          }
+          sel.value = fp.currentYear;
+          sel.addEventListener('change', () => {
+            const newYear = parseInt(sel.value);
+            // If a date is already selected, update it to the new year
+            if (fp.selectedDates.length > 0) {
+              const d = new Date(fp.selectedDates[0]);
+              d.setFullYear(newYear);
+              fp.setDate(d, true);
+            } else {
+              fp.changeYear(newYear);
+            }
           });
-        }
+          // keep select in sync when user navigates months
+          fp.config.onMonthChange.push(() => { sel.value = fp.currentYear; });
+          fp.config.onYearChange.push(() => { sel.value = fp.currentYear; });
+          yearInput.parentNode.replaceChild(sel, yearInput);
+        },
+      };
 
-        allActivities.sort((a, b) => a.date - b.date);
+      const fpFrom = flatpickr('#dateFrom', { ...fpOptions, defaultDate: minDate });
+      const fpTo   = flatpickr('#dateTo',   { ...fpOptions, defaultDate: maxDate });
 
-        if (allActivities.length === 0) {
-          document.getElementById('loading').textContent = '활동 데이터를 찾을 수 없습니다.';
-          return;
-        }
-
-        globalMinDate = allActivities[0].date;
-        globalMaxDate = allActivities[allActivities.length - 1].date;
-
-        // Set month inputs
-        const startInput = document.getElementById('startMonth');
-        const endInput = document.getElementById('endMonth');
-        startInput.value = toMonthValue(globalMinDate);
-        endInput.value = toMonthValue(globalMaxDate);
-        startInput.min = toMonthValue(globalMinDate);
-        startInput.max = toMonthValue(globalMaxDate);
-        endInput.min = toMonthValue(globalMinDate);
-        endInput.max = toMonthValue(globalMaxDate);
-
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('heatmapWrapper').style.display = '';
-        document.getElementById('legend').style.display = '';
-
-        render();
-      },
-      error: function(err) {
-        document.getElementById('loading').textContent = 'CSV 로드 실패: ' + err.message;
-      }
-    });
-
-    function toDateKey(d) {
-      return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-    }
-
-    function toMonthValue(d) {
-      return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
-    }
-
-    function parseMonthInput(val, startOfMonth) {
-      if (!val) return null;
-      const [y, m] = val.split('-').map(Number);
-      if (startOfMonth) return new Date(y, m-1, 1);
-      return new Date(y, m, 0); // last day of month
-    }
-
-    function render() {
-      const startVal = document.getElementById('startMonth').value;
-      const endVal = document.getElementById('endMonth').value;
-
-      let startDate = parseMonthInput(startVal, true) || globalMinDate;
-      let endDate = parseMonthInput(endVal, false) || globalMaxDate;
-
-      if (startDate > endDate) endDate = startDate;
-
-      // Filter activities
-      const filtered = allActivities.filter(a => {
-        if (a.date < startDate || a.date > endDate) return false;
-        if (a.type === 'Run' && !showRun) return false;
-        if (a.type === 'Walk' && !showWalk) return false;
-        return true;
+      document.getElementById('allBtn').addEventListener('click', () => {
+        fpFrom.setDate(minDate, true);
+        fpTo.setDate(maxDate, true);
       });
 
-      // Build day map
-      const dayMap = {}; // dateKey -> {run: km, walk: km, activities: []}
-      for (const a of filtered) {
-        if (!dayMap[a.dateKey]) dayMap[a.dateKey] = {run: 0, walk: 0, activities: []};
-        if (a.type === 'Run') dayMap[a.dateKey].run += a.dist;
-        else dayMap[a.dateKey].walk += a.dist;
-        dayMap[a.dateKey].activities.push(a);
-      }
 
-      // Stats
-      const activeDays = Object.keys(dayMap).length;
-      const totalDist = filtered.reduce((s, a) => s + a.dist, 0);
-
-      // Streak calculation
-      const sortedKeys = Object.keys(dayMap).sort();
-      let maxStreak = 0, curStreak = 0;
-      let prev = null;
-      for (const k of sortedKeys) {
-        const d = new Date(k);
-        if (prev) {
-          const diff = (d - prev) / 86400000;
-          if (diff === 1) curStreak++;
-          else curStreak = 1;
-        } else curStreak = 1;
-        if (curStreak > maxStreak) maxStreak = curStreak;
-        prev = d;
-      }
-
-      document.getElementById('statDays').textContent = activeDays.toLocaleString();
-      document.getElementById('statDist').textContent = totalDist.toFixed(0);
-      document.getElementById('statStreak').textContent = maxStreak + '일';
-
-      // Max km for color scale
-      const vals = Object.values(dayMap).map(d => d.run + d.walk);
-      const maxKm = vals.length ? Math.max(...vals) : 1;
-
-      // Build grid: Sunday-aligned weeks from startDate to endDate
-      // Find the Sunday on or before startDate
-      const gridStart = new Date(startDate);
-      gridStart.setDate(gridStart.getDate() - gridStart.getDay());
-
-      const gridEnd = new Date(endDate);
-      // go to end of week (Saturday)
-      gridEnd.setDate(gridEnd.getDate() + (6 - gridEnd.getDay()));
-
-      const weeks = [];
-      let cur = new Date(gridStart);
-      while (cur <= gridEnd) {
-        const week = [];
-        for (let d = 0; d < 7; d++) {
-          week.push(new Date(cur));
-          cur.setDate(cur.getDate() + 1);
-        }
-        weeks.push(week);
-      }
-
-      // Month label positions
-      const monthLabels = [];
-      let lastMonth = -1;
-      for (let wi = 0; wi < weeks.length; wi++) {
-        const firstDay = weeks[wi][0];
-        if (firstDay.getMonth() !== lastMonth) {
-          // find a Sunday in this week that's within range
-          const inRange = weeks[wi].find(d => d >= startDate && d <= endDate);
-          if (inRange) {
-            monthLabels.push({ weekIndex: wi, label: inRange.toLocaleString('ko-KR', {year:'numeric',month:'short'}) });
-            lastMonth = firstDay.getMonth();
-          }
-        }
-      }
-
-      // Render
-      const wrapper = document.getElementById('heatmapWrapper');
-      wrapper.innerHTML = '';
-
-      // Month labels row
-      const monthRow = document.createElement('div');
-      monthRow.className = 'month-labels';
-      let lastWi = 0;
-      for (const ml of monthLabels) {
-        const gap = ml.weekIndex - lastWi;
-        const spacer = document.createElement('span');
-        spacer.className = 'month-label';
-        spacer.style.minWidth = (gap * 15) + 'px';
-        spacer.textContent = ml.label;
-        monthRow.appendChild(spacer);
-        lastWi = ml.weekIndex;
-      }
-      wrapper.appendChild(monthRow);
-
-      const body = document.createElement('div');
-      body.className = 'heatmap-body';
-
-      // Day labels
-      const dayLabels = document.createElement('div');
-      dayLabels.className = 'day-labels';
-      const dayNames = ['일','월','화','수','목','금','토'];
-      for (let d = 0; d < 7; d++) {
-        const lbl = document.createElement('div');
-        lbl.className = 'day-label';
-        lbl.textContent = (d % 2 === 1) ? dayNames[d] : '';
-        dayLabels.appendChild(lbl);
-      }
-      body.appendChild(dayLabels);
-
-      // Weeks
-      const weeksEl = document.createElement('div');
-      weeksEl.className = 'weeks';
-
-      for (const week of weeks) {
-        const weekEl = document.createElement('div');
-        weekEl.className = 'week';
-
-        for (const day of week) {
-          const cell = document.createElement('div');
-          cell.className = 'day-cell';
-
-          if (day < startDate || day > endDate) {
-            cell.classList.add('empty');
-            weekEl.appendChild(cell);
-            continue;
-          }
-
-          const key = toDateKey(day);
-          const dayData = dayMap[key];
-
-          if (dayData) {
-            const totalKm = dayData.run + dayData.walk;
-            const level = getLevel(totalKm, maxKm);
-            const hasRun = dayData.run > 0;
-            const hasWalk = dayData.walk > 0;
-
-            if (hasRun && hasWalk) {
-              cell.classList.add(`mixed-${level}`);
-            } else if (hasRun) {
-              cell.classList.add(`run-${level}`);
-            } else {
-              cell.classList.add(`walk-${level}`);
-            }
-
-            // Tooltip
-            cell.addEventListener('mouseenter', (e) => showTooltip(e, day, dayData));
-            cell.addEventListener('mousemove', moveTooltip);
-            cell.addEventListener('mouseleave', hideTooltip);
-          }
-
-          weekEl.appendChild(cell);
-        }
-
-        weeksEl.appendChild(weekEl);
-      }
-
-      body.appendChild(weeksEl);
-      wrapper.appendChild(body);
-    }
-
-    function getLevel(km, maxKm) {
-      if (km <= 0) return 0;
-      const ratio = km / maxKm;
-      if (ratio < 0.25) return 1;
-      if (ratio < 0.5) return 2;
-      if (ratio < 0.75) return 3;
-      return 4;
-    }
-
-    function showTooltip(e, day, data) {
-      const tip = document.getElementById('tooltip');
-      const dateStr = day.toLocaleDateString('ko-KR', {year:'numeric', month:'long', day:'numeric', weekday:'short'});
-      let html = `<div class="tt-date">${dateStr}</div>`;
-
-      if (data.run > 0) {
-        const count = data.activities.filter(a => a.type === 'Run').length;
-        html += `<div class="tt-row"><span class="tt-type">달리기</span><span class="tt-val">${data.run.toFixed(2)} km (${count}회)</span></div>`;
-      }
-      if (data.walk > 0) {
-        const count = data.activities.filter(a => a.type === 'Walk').length;
-        html += `<div class="tt-row"><span class="tt-type">걷기</span><span class="tt-val">${data.walk.toFixed(2)} km (${count}회)</span></div>`;
-      }
-      const total = data.run + data.walk;
-      if (data.run > 0 && data.walk > 0) {
-        html += `<div class="tt-row"><span class="tt-type">합계</span><span class="tt-val">${total.toFixed(2)} km</span></div>`;
-      }
-
-      tip.innerHTML = html;
-      tip.style.display = 'block';
-      moveTooltip(e);
-    }
-
-    function moveTooltip(e) {
-      const tip = document.getElementById('tooltip');
-      let x = e.clientX + 14;
-      let y = e.clientY + 14;
-      if (x + 230 > window.innerWidth) x = e.clientX - 230;
-      if (y + 100 > window.innerHeight) y = e.clientY - 80;
-      tip.style.left = x + 'px';
-      tip.style.top = y + 'px';
-    }
-
-    function hideTooltip() {
-      document.getElementById('tooltip').style.display = 'none';
-    }
-
-    // Controls
-    document.getElementById('startMonth').addEventListener('change', render);
-    document.getElementById('endMonth').addEventListener('change', render);
-
-    document.getElementById('runBtn').addEventListener('click', function() {
-      showRun = !showRun;
-      this.className = 'type-btn' + (showRun ? ' active-run' : '');
+      document.getElementById('loading-overlay').style.display = 'none';
       render();
+    })
+    .catch(() => {
+      document.getElementById('loading-text').textContent =
+        'Failed to load tracks.json — run extract_gps.py first or serve via HTTP.';
     });
 
-    document.getElementById('walkBtn').addEventListener('click', function() {
-      showWalk = !showWalk;
-      this.className = 'type-btn' + (showWalk ? ' active-walk' : '');
+  // ── Render ────────────────────────────────────────────────────────────────
+  function render() {
+    const from = document.getElementById('dateFrom').value;
+    const to   = document.getElementById('dateTo').value;
+
+    // Filter
+    const filtered = allTracks.filter(t => {
+      if (t.type === 'Run'  && !showRun)  return false;
+      if (t.type === 'Walk' && !showWalk) return false;
+      if (from && t.date < from) return false;
+      if (to   && t.date > to)  return false;
+      return true;
+    });
+
+    // Stats
+    const totalKm = filtered.reduce((s, t) => s + (t.dist || 0), 0);
+    document.getElementById('statAct').textContent = filtered.length.toLocaleString();
+    document.getElementById('statKm').textContent  = Math.round(totalKm).toLocaleString();
+
+    // Clear existing layers
+    if (heatLayer)   { map.removeLayer(heatLayer); heatLayer = null; }
+    trackLayers.forEach(l => map.removeLayer(l));
+    trackLayers = [];
+
+    if (filtered.length === 0) return;
+
+    // Fit first so zoom is correct before rendering heatmap
+    if (!initialFitDone) {
+      fitMap(filtered);
+      initialFitDone = true;
+    }
+
+    if (mode === 'heat') {
+      renderHeatmap(filtered);
+    } else {
+      renderTracks(filtered);
+    }
+  }
+
+  function renderHeatmap(filtered) {
+    const points = [];
+    for (const track of filtered) {
+      for (const [lat, lng] of track.coords) {
+        points.push([lat, lng, 0.5]);
+      }
+    }
+    const p = SHARP[sharpness];
+    heatLayer = L.heatLayer(points, {
+      radius:     p.radius,
+      blur:       p.blur,
+      max:        p.max,
+      maxZoom:    18,
+      minOpacity: 0.6,
+      gradient: { 0.0: '#2255ff', 0.35: '#00e5ff', 0.55: '#ffee00', 0.75: '#ff6600', 1.0: '#ff0000' }
+    }).addTo(map);
+
+    // Re-render heatmap when zoom changes so radius adapts
+    map.off('zoomend', _onZoom);
+    map.on('zoomend', _onZoom);
+  }
+
+  function renderTracks(filtered) {
+    for (const track of filtered) {
+      if (!track.coords || track.coords.length < 2) continue;
+      const color = track.type === 'Run' ? '#FC4C02' : '#388bfd';
+      const line = L.polyline(track.coords, {
+        color,
+        weight: 1.5,
+        opacity: 0.55,
+      }).addTo(map);
+      line.bindTooltip(`<b>${track.name || track.type}</b><br>${track.date} · ${track.dist} km`, { sticky: true });
+      trackLayers.push(line);
+    }
+  }
+
+  function fitMap(filtered) {
+    let minLat = Infinity, maxLat = -Infinity;
+    let minLng = Infinity, maxLng = -Infinity;
+    for (const track of filtered) {
+      for (const [lat, lng] of track.coords) {
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+      }
+    }
+    if (!isFinite(minLat)) return;
+    map.fitBounds([[minLat, minLng], [maxLat, maxLng]], { padding: [30, 30] });
+  }
+
+  function _onZoom() { if (mode === 'heat') render(); }
+
+  // ── Controls ──────────────────────────────────────────────────────────────
+  // date change is handled by flatpickr onChange callback
+
+  document.getElementById('runBtn').addEventListener('click', function() {
+    showRun = !showRun;
+    this.className = 'toggle-btn' + (showRun ? ' on-run' : '');
+    render();
+  });
+
+  document.getElementById('walkBtn').addEventListener('click', function() {
+    showWalk = !showWalk;
+    this.className = 'toggle-btn' + (showWalk ? ' on-walk' : '');
+    render();
+  });
+
+  document.getElementById('mode-btn').addEventListener('click', function() {
+    mode = (mode === 'heat') ? 'tracks' : 'heat';
+    this.textContent = mode === 'heat' ? 'Tracks' : 'Heatmap';
+    this.className   = mode === 'tracks' ? 'active' : '';
+    render();
+  });
+
+  document.querySelectorAll('.sharp-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+      sharpness = parseInt(this.dataset.level);
+      document.querySelectorAll('.sharp-btn').forEach(b => b.classList.remove('on-sharp'));
+      this.classList.add('on-sharp');
       render();
     });
-  </script>
+  });
+</script>
 </body>
 </html>
